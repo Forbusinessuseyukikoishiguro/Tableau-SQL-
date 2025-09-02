@@ -1,0 +1,392 @@
+# Tableau用SQLチートシート
+
+## 基本構文
+
+### SELECT文の基本
+```sql
+SELECT 
+    column1,
+    column2,
+    column3
+FROM table_name
+WHERE condition
+ORDER BY column1 DESC;
+```
+
+### DISTINCT（重複排除）
+```sql
+SELECT DISTINCT 
+    category,
+    region
+FROM sales_data;
+```
+
+## JOIN（結合）
+
+### INNER JOIN
+```sql
+SELECT 
+    s.order_id,
+    s.sales_amount,
+    c.customer_name
+FROM sales s
+INNER JOIN customers c ON s.customer_id = c.customer_id;
+```
+
+### LEFT JOIN（Tableauでよく使用）
+```sql
+SELECT 
+    s.*,
+    c.customer_name,
+    c.segment
+FROM sales s
+LEFT JOIN customers c ON s.customer_id = c.customer_id;
+```
+
+### 複数テーブルの結合
+```sql
+SELECT 
+    s.order_date,
+    c.customer_name,
+    p.product_name,
+    s.quantity * p.unit_price as total_amount
+FROM sales s
+LEFT JOIN customers c ON s.customer_id = c.customer_id
+LEFT JOIN products p ON s.product_id = p.product_id;
+```
+
+## 集計関数
+
+### 基本的な集計
+```sql
+SELECT 
+    category,
+    COUNT(*) as record_count,
+    SUM(sales_amount) as total_sales,
+    AVG(sales_amount) as avg_sales,
+    MIN(order_date) as first_order,
+    MAX(order_date) as last_order
+FROM sales_data
+GROUP BY category;
+```
+
+### HAVING句（集計後の条件）
+```sql
+SELECT 
+    region,
+    SUM(sales_amount) as total_sales
+FROM sales_data
+GROUP BY region
+HAVING SUM(sales_amount) > 100000;
+```
+
+## ウィンドウ関数（分析関数）
+
+### ROW_NUMBER（連番）
+```sql
+SELECT 
+    customer_name,
+    order_date,
+    sales_amount,
+    ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY order_date) as order_sequence
+FROM sales_data;
+```
+
+### RANK（順位）
+```sql
+SELECT 
+    product_name,
+    sales_amount,
+    RANK() OVER (ORDER BY sales_amount DESC) as sales_rank,
+    DENSE_RANK() OVER (ORDER BY sales_amount DESC) as dense_sales_rank
+FROM product_sales;
+```
+
+### 累積合計・移動平均
+```sql
+SELECT 
+    order_date,
+    daily_sales,
+    SUM(daily_sales) OVER (ORDER BY order_date) as cumulative_sales,
+    AVG(daily_sales) OVER (ORDER BY order_date ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) as moving_avg_7days
+FROM daily_sales_summary;
+```
+
+### LAG/LEAD（前後の値）
+```sql
+SELECT 
+    order_date,
+    sales_amount,
+    LAG(sales_amount, 1) OVER (ORDER BY order_date) as prev_sales,
+    LEAD(sales_amount, 1) OVER (ORDER BY order_date) as next_sales,
+    sales_amount - LAG(sales_amount, 1) OVER (ORDER BY order_date) as sales_change
+FROM monthly_sales;
+```
+
+## 日付関数
+
+### 日付の抽出・変換
+```sql
+SELECT 
+    order_date,
+    EXTRACT(YEAR FROM order_date) as order_year,
+    EXTRACT(MONTH FROM order_date) as order_month,
+    EXTRACT(DAY FROM order_date) as order_day,
+    EXTRACT(QUARTER FROM order_date) as order_quarter,
+    DATE_TRUNC('month', order_date) as month_start,
+    DATE_TRUNC('week', order_date) as week_start
+FROM sales_data;
+```
+
+### 日付の計算
+```sql
+SELECT 
+    order_date,
+    CURRENT_DATE - order_date as days_since_order,
+    order_date + INTERVAL '30 days' as due_date,
+    DATE_PART('dow', order_date) as day_of_week -- 0=日曜日
+FROM orders;
+```
+
+## 文字列関数
+
+### 文字列操作
+```sql
+SELECT 
+    customer_name,
+    UPPER(customer_name) as name_upper,
+    LOWER(customer_name) as name_lower,
+    LENGTH(customer_name) as name_length,
+    SUBSTRING(customer_name, 1, 3) as name_prefix,
+    CONCAT(first_name, ' ', last_name) as full_name
+FROM customers;
+```
+
+### 文字列の検索・置換
+```sql
+SELECT 
+    product_name,
+    POSITION('Pro' IN product_name) as pro_position,
+    REPLACE(product_name, 'iPhone', 'Phone') as modified_name,
+    TRIM(product_name) as trimmed_name
+FROM products;
+```
+
+## CASE文
+
+### 基本的なCASE文
+```sql
+SELECT 
+    customer_id,
+    sales_amount,
+    CASE 
+        WHEN sales_amount >= 1000 THEN 'High'
+        WHEN sales_amount >= 500 THEN 'Medium'
+        ELSE 'Low'
+    END as sales_category
+FROM sales_data;
+```
+
+### 複数条件のCASE文
+```sql
+SELECT 
+    order_date,
+    region,
+    sales_amount,
+    CASE 
+        WHEN region = 'North' AND sales_amount > 500 THEN 'North High'
+        WHEN region = 'South' AND sales_amount > 300 THEN 'South High'
+        WHEN sales_amount > 1000 THEN 'Premium'
+        ELSE 'Standard'
+    END as customer_segment
+FROM sales_data;
+```
+
+## サブクエリ
+
+### WHERE句でのサブクエリ
+```sql
+SELECT 
+    customer_name,
+    sales_amount
+FROM sales_data
+WHERE sales_amount > (
+    SELECT AVG(sales_amount) 
+    FROM sales_data
+);
+```
+
+### EXISTS/NOT EXISTS
+```sql
+SELECT 
+    c.customer_name
+FROM customers c
+WHERE EXISTS (
+    SELECT 1 
+    FROM sales s 
+    WHERE s.customer_id = c.customer_id 
+    AND s.order_date >= '2024-01-01'
+);
+```
+
+## CTE（Common Table Expression）
+
+### 基本的なCTE
+```sql
+WITH monthly_sales AS (
+    SELECT 
+        DATE_TRUNC('month', order_date) as month,
+        SUM(sales_amount) as total_sales
+    FROM sales_data
+    GROUP BY DATE_TRUNC('month', order_date)
+)
+SELECT 
+    month,
+    total_sales,
+    LAG(total_sales) OVER (ORDER BY month) as prev_month_sales
+FROM monthly_sales;
+```
+
+### 複数のCTE
+```sql
+WITH customer_totals AS (
+    SELECT 
+        customer_id,
+        SUM(sales_amount) as total_sales,
+        COUNT(*) as order_count
+    FROM sales_data
+    GROUP BY customer_id
+),
+customer_categories AS (
+    SELECT 
+        customer_id,
+        total_sales,
+        CASE 
+            WHEN total_sales >= 5000 THEN 'VIP'
+            WHEN total_sales >= 1000 THEN 'Premium'
+            ELSE 'Standard'
+        END as customer_category
+    FROM customer_totals
+)
+SELECT 
+    cc.customer_category,
+    COUNT(*) as customer_count,
+    AVG(cc.total_sales) as avg_sales
+FROM customer_categories cc
+GROUP BY cc.customer_category;
+```
+
+## データ型変換
+
+### 基本的な変換
+```sql
+SELECT 
+    order_id,
+    CAST(order_date AS VARCHAR) as order_date_str,
+    CAST(sales_amount AS INTEGER) as sales_amount_int,
+    TO_NUMBER(quantity_str, '999999') as quantity_num,
+    TO_DATE(date_str, 'YYYY-MM-DD') as converted_date
+FROM raw_data;
+```
+
+## NULL処理
+
+### NULL値の処理
+```sql
+SELECT 
+    customer_name,
+    COALESCE(phone_number, email, 'No Contact') as contact_info,
+    NULLIF(discount_rate, 0) as actual_discount,
+    CASE 
+        WHEN commission IS NULL THEN 0 
+        ELSE commission 
+    END as commission_clean
+FROM customers;
+```
+
+## 便利なTableau向けクエリパターン
+
+### 年月日の階層作成
+```sql
+SELECT 
+    order_date,
+    EXTRACT(YEAR FROM order_date) as "Year",
+    EXTRACT(YEAR FROM order_date) || '-' || LPAD(EXTRACT(MONTH FROM order_date)::text, 2, '0') as "Year-Month",
+    TO_CHAR(order_date, 'YYYY-MM-DD') as "Year-Month-Day",
+    TO_CHAR(order_date, 'Day') as "Day of Week",
+    sales_amount
+FROM sales_data;
+```
+
+### パーセント計算
+```sql
+SELECT 
+    category,
+    SUM(sales_amount) as category_sales,
+    SUM(sales_amount) * 100.0 / SUM(SUM(sales_amount)) OVER () as percent_of_total
+FROM sales_data
+GROUP BY category;
+```
+
+### 前年同期比較
+```sql
+WITH yearly_sales AS (
+    SELECT 
+        EXTRACT(YEAR FROM order_date) as year,
+        EXTRACT(MONTH FROM order_date) as month,
+        SUM(sales_amount) as monthly_sales
+    FROM sales_data
+    GROUP BY EXTRACT(YEAR FROM order_date), EXTRACT(MONTH FROM order_date)
+)
+SELECT 
+    year,
+    month,
+    monthly_sales,
+    LAG(monthly_sales) OVER (PARTITION BY month ORDER BY year) as prev_year_sales,
+    (monthly_sales - LAG(monthly_sales) OVER (PARTITION BY month ORDER BY year)) * 100.0 
+    / LAG(monthly_sales) OVER (PARTITION BY month ORDER BY year) as yoy_growth_rate
+FROM yearly_sales
+ORDER BY year, month;
+```
+
+### トップN分析
+```sql
+SELECT 
+    customer_name,
+    total_sales,
+    sales_rank
+FROM (
+    SELECT 
+        customer_name,
+        SUM(sales_amount) as total_sales,
+        RANK() OVER (ORDER BY SUM(sales_amount) DESC) as sales_rank
+    FROM sales_data
+    GROUP BY customer_name
+) ranked_customers
+WHERE sales_rank <= 10;
+```
+
+## パフォーマンス向上のコツ
+
+1. **インデックスを活用**: WHERE句やJOIN句で使用する列
+2. **適切な結合順序**: 小さいテーブルを先に結合
+3. **LIMIT句の活用**: Tableau用のサンプリング
+```sql
+SELECT * FROM large_table 
+ORDER BY RANDOM() 
+LIMIT 10000;
+```
+
+4. **集計済みテーブルの活用**: 事前に集計したサマリテーブル
+5. **パーティショニング**: 日付での分割を活用
+
+## Tableau接続時の注意点
+
+- **データ型の一貫性**: NULLや異なるデータ型の混在を避ける
+- **列名の命名**: スペースや特殊文字を避ける、またはダブルクォートで囲む
+- **カスタムSQL**: TableauのカスタムSQL機能でこれらのクエリを使用可能
+- **パラメータ化**: Tableauパラメータと組み合わせた動的クエリ
+
+---
+
+*このチートシートを参考に、効率的なTableau用SQLクエリを作成してください。*
