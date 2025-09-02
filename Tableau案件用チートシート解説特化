@@ -1,0 +1,456 @@
+# Tableau用SQLチートシート
+
+## 基本構文
+
+### SELECT文の基本
+```sql
+-- データを取得する基本的なSQL文
+SELECT 
+    column1,        -- 取得したい列名1
+    column2,        -- 取得したい列名2
+    column3         -- 取得したい列名3（最後はカンマ不要）
+FROM table_name     -- データ取得元のテーブル名
+WHERE condition     -- データを絞り込む条件
+ORDER BY column1 DESC;  -- 結果をcolumn1で降順に並び替え
+```
+
+### DISTINCT（重複排除）
+```sql
+-- 重複する行を除いてユニークな組み合わせのみ取得
+SELECT DISTINCT 
+    category,       -- カテゴリ列
+    region          -- 地域列
+FROM sales_data;    -- 売上データテーブルから
+```
+
+## JOIN（結合）
+
+### INNER JOIN
+```sql
+-- 両方のテーブルにマッチするデータのみ取得
+SELECT 
+    s.order_id,         -- 売上テーブルの注文ID
+    s.sales_amount,     -- 売上テーブルの売上金額
+    c.customer_name     -- 顧客テーブルの顧客名
+FROM sales s            -- salesテーブルにエイリアス「s」を設定
+INNER JOIN customers c  -- customersテーブルとINNER JOIN、エイリアス「c」
+    ON s.customer_id = c.customer_id;  -- 両テーブルのcustomer_idで結合
+```
+
+### LEFT JOIN（Tableauでよく使用）
+```sql
+-- 左側テーブル（sales）の全データと、右側で一致するデータを取得
+SELECT 
+    s.*,                -- salesテーブルの全列
+    c.customer_name,    -- 顧客名（マッチしない場合はNULL）
+    c.segment           -- 顧客セグメント（マッチしない場合はNULL）
+FROM sales s            -- メインテーブル（左側）
+LEFT JOIN customers c   -- 左結合でcustomersテーブルを結合
+    ON s.customer_id = c.customer_id;  -- customer_idで結合条件
+```
+
+### 複数テーブルの結合
+```sql
+-- 3つのテーブルを順次結合してデータを取得
+SELECT 
+    s.order_date,                      -- 注文日
+    c.customer_name,                   -- 顧客名
+    p.product_name,                    -- 商品名
+    s.quantity * p.unit_price as total_amount  -- 数量×単価で合計金額を計算
+FROM sales s                           -- ベースとなる売上テーブル
+LEFT JOIN customers c                  -- 顧客テーブルと結合
+    ON s.customer_id = c.customer_id   -- 顧客IDで結合
+LEFT JOIN products p                   -- 商品テーブルとも結合
+    ON s.product_id = p.product_id;    -- 商品IDで結合
+```
+
+## 集計関数
+
+### 基本的な集計
+```sql
+-- カテゴリ別にデータを集計
+SELECT 
+    category,                           -- グループ化するカテゴリ列
+    COUNT(*) as record_count,           -- 各カテゴリの行数をカウント
+    SUM(sales_amount) as total_sales,   -- 売上金額の合計
+    AVG(sales_amount) as avg_sales,     -- 売上金額の平均値
+    MIN(order_date) as first_order,     -- 最も古い注文日
+    MAX(order_date) as last_order       -- 最も新しい注文日
+FROM sales_data                         -- 売上データテーブルから
+GROUP BY category;                      -- カテゴリごとにグループ化
+```
+
+### HAVING句（集計後の条件）
+```sql
+-- 集計結果に条件を適用（WHERE句は集計前、HAVING句は集計後）
+SELECT 
+    region,                             -- 地域名
+    SUM(sales_amount) as total_sales    -- 地域別売上合計
+FROM sales_data                         -- 売上データテーブルから
+GROUP BY region                         -- 地域ごとにグループ化
+HAVING SUM(sales_amount) > 100000;      -- 売上合計が10万を超える地域のみ
+```
+
+## ウィンドウ関数（分析関数）
+
+### ROW_NUMBER（連番）
+```sql
+-- 各グループ内で連続番号を割り当て
+SELECT 
+    customer_name,                      -- 顧客名
+    order_date,                         -- 注文日
+    sales_amount,                       -- 売上金額
+    ROW_NUMBER() OVER (                 -- ウィンドウ関数でROW_NUMBER実行
+        PARTITION BY customer_id        -- 顧客IDごとに分割
+        ORDER BY order_date             -- 注文日順で並び替え
+    ) as order_sequence                 -- 顧客ごとの注文順序番号
+FROM sales_data;                        -- 売上データテーブルから
+```
+
+### RANK（順位）
+```sql
+-- データに順位を付ける（同じ値は同順位、次の順位はスキップ）
+SELECT 
+    product_name,                       -- 商品名
+    sales_amount,                       -- 売上金額
+    RANK() OVER (                       -- RANK関数で順位付け
+        ORDER BY sales_amount DESC      -- 売上金額の降順で順位決定
+    ) as sales_rank,                    -- 売上順位（同じ値は同順位、次飛ばし）
+    DENSE_RANK() OVER (                 -- DENSE_RANK関数で順位付け
+        ORDER BY sales_amount DESC      -- 売上金額の降順で順位決定
+    ) as dense_sales_rank               -- 売上順位（同じ値は同順位、次飛ばさない）
+FROM product_sales;                     -- 商品売上テーブルから
+```
+
+### 累積合計・移動平均
+```sql
+-- 累積合計と移動平均を計算
+SELECT 
+    order_date,                         -- 注文日
+    daily_sales,                        -- 日次売上
+    SUM(daily_sales) OVER (             -- 累積合計を計算
+        ORDER BY order_date             -- 日付順で累積
+    ) as cumulative_sales,              -- 累積売上
+    AVG(daily_sales) OVER (             -- 移動平均を計算
+        ORDER BY order_date             -- 日付順で並び替え
+        ROWS BETWEEN 6 PRECEDING AND CURRENT ROW  -- 過去6日+当日=7日間の範囲
+    ) as moving_avg_7days               -- 7日移動平均
+FROM daily_sales_summary;               -- 日次売上集計テーブルから
+```
+
+### LAG/LEAD（前後の値）
+```sql
+-- 前後の行の値を取得して比較分析
+SELECT 
+    order_date,                         -- 注文日
+    sales_amount,                       -- 売上金額
+    LAG(sales_amount, 1) OVER (         -- 1行前の売上金額を取得
+        ORDER BY order_date             -- 日付順で並び替え
+    ) as prev_sales,                    -- 前回の売上
+    LEAD(sales_amount, 1) OVER (        -- 1行後の売上金額を取得
+        ORDER BY order_date             -- 日付順で並び替え
+    ) as next_sales,                    -- 次回の売上
+    sales_amount - LAG(sales_amount, 1) OVER (  -- 現在売上 - 前回売上
+        ORDER BY order_date             -- 日付順で並び替え
+    ) as sales_change                   -- 売上変化額
+FROM monthly_sales;                     -- 月次売上テーブルから
+```
+
+## 日付関数
+
+### 日付の抽出・変換
+```sql
+-- 日付から年、月、日などの要素を抽出
+SELECT 
+    order_date,                                 -- 元の注文日
+    EXTRACT(YEAR FROM order_date) as order_year,    -- 年を抽出
+    EXTRACT(MONTH FROM order_date) as order_month,  -- 月を抽出
+    EXTRACT(DAY FROM order_date) as order_day,      -- 日を抽出
+    EXTRACT(QUARTER FROM order_date) as order_quarter,  -- 四半期を抽出
+    DATE_TRUNC('month', order_date) as month_start,     -- 月の初日に切り捨て
+    DATE_TRUNC('week', order_date) as week_start        -- 週の初日に切り捨て
+FROM sales_data;                                -- 売上データテーブルから
+```
+
+### 日付の計算
+```sql
+-- 日付の演算と計算
+SELECT 
+    order_date,                                 -- 注文日
+    CURRENT_DATE - order_date as days_since_order,      -- 注文から今日までの日数
+    order_date + INTERVAL '30 days' as due_date,        -- 注文日の30日後（支払期限）
+    DATE_PART('dow', order_date) as day_of_week          -- 曜日番号（0=日曜日）
+FROM orders;                                    -- 注文テーブルから
+```
+
+## 文字列関数
+
+### 文字列操作
+```sql
+-- 文字列の基本的な変換・操作
+SELECT 
+    customer_name,                              -- 元の顧客名
+    UPPER(customer_name) as name_upper,         -- 大文字に変換
+    LOWER(customer_name) as name_lower,         -- 小文字に変換
+    LENGTH(customer_name) as name_length,       -- 文字列の長さ
+    SUBSTRING(customer_name, 1, 3) as name_prefix,  -- 最初の3文字を抽出
+    CONCAT(first_name, ' ', last_name) as full_name  -- 名前を結合
+FROM customers;                                 -- 顧客テーブルから
+```
+
+### 文字列の検索・置換
+```sql
+-- 文字列内の検索・置換処理
+SELECT 
+    product_name,                               -- 商品名
+    POSITION('Pro' IN product_name) as pro_position,    -- 'Pro'の位置を検索
+    REPLACE(product_name, 'iPhone', 'Phone') as modified_name,  -- iPhoneをPhoneに置換
+    TRIM(product_name) as trimmed_name          -- 前後の空白を削除
+FROM products;                                  -- 商品テーブルから
+```
+
+## CASE文
+
+### 基本的なCASE文
+```sql
+-- 条件に応じて異なる値を返す
+SELECT 
+    customer_id,                                -- 顧客ID
+    sales_amount,                               -- 売上金額
+    CASE                                        -- 条件分岐開始
+        WHEN sales_amount >= 1000 THEN 'High'      -- 1000以上なら'High'
+        WHEN sales_amount >= 500 THEN 'Medium'     -- 500以上なら'Medium'
+        ELSE 'Low'                                  -- それ以外は'Low'
+    END as sales_category                       -- 売上カテゴリとして出力
+FROM sales_data;                                -- 売上データテーブルから
+```
+
+### 複数条件のCASE文
+```sql
+-- 複数の条件を組み合わせた複雑な分岐
+SELECT 
+    order_date,                                 -- 注文日
+    region,                                     -- 地域
+    sales_amount,                               -- 売上金額
+    CASE                                        -- 複数条件での分岐開始
+        WHEN region = 'North' AND sales_amount > 500 THEN 'North High'     -- 北部かつ高売上
+        WHEN region = 'South' AND sales_amount > 300 THEN 'South High'     -- 南部かつ高売上
+        WHEN sales_amount > 1000 THEN 'Premium'                            -- 地域問わず超高売上
+        ELSE 'Standard'                                                     -- それ以外は標準
+    END as customer_segment                     -- 顧客セグメントとして出力
+FROM sales_data;                                -- 売上データテーブルから
+```
+
+## サブクエリ
+
+### WHERE句でのサブクエリ
+```sql
+-- サブクエリで計算した平均値より高い売上のデータを抽出
+SELECT 
+    customer_name,                              -- 顧客名
+    sales_amount                                -- 売上金額
+FROM sales_data                                 -- 売上データテーブルから
+WHERE sales_amount > (                         -- 売上金額が以下の値より大きい
+    SELECT AVG(sales_amount)                    -- 全売上の平均値を計算
+    FROM sales_data                             -- 同じテーブルから
+);
+```
+
+### EXISTS/NOT EXISTS
+```sql
+-- 特定条件に該当するレコードが存在する場合の顧客を抽出
+SELECT 
+    c.customer_name                             -- 顧客名
+FROM customers c                                -- 顧客テーブルから
+WHERE EXISTS (                                  -- 以下の条件に一致するレコードが存在する場合
+    SELECT 1                                    -- 存在確認のため1を返す（値は何でもよい）
+    FROM sales s                                -- 売上テーブルで
+    WHERE s.customer_id = c.customer_id         -- 顧客IDが一致し
+    AND s.order_date >= '2024-01-01'            -- 2024年以降の注文がある顧客
+);
+```
+
+## CTE（Common Table Expression）
+
+### 基本的なCTE
+```sql
+-- 一時的なテーブル（ビュー）を定義してから使用
+WITH monthly_sales AS (                         -- monthly_salesという名前のCTEを定義
+    SELECT 
+        DATE_TRUNC('month', order_date) as month,   -- 月単位に切り捨て
+        SUM(sales_amount) as total_sales            -- 月別売上合計
+    FROM sales_data                                 -- 売上データから
+    GROUP BY DATE_TRUNC('month', order_date)       -- 月ごとにグループ化
+)
+-- 定義したCTEを使用してクエリ実行
+SELECT 
+    month,                                      -- 月
+    total_sales,                                -- 月別売上合計
+    LAG(total_sales) OVER (                     -- 前月の売上を取得
+        ORDER BY month                          -- 月順で並び替え
+    ) as prev_month_sales                       -- 前月売上として出力
+FROM monthly_sales;                             -- 定義したCTEを使用
+```
+
+### 複数のCTE
+```sql
+-- 複数のCTEを定義して段階的にデータを加工
+WITH customer_totals AS (                       -- 1つ目のCTE：顧客別集計
+    SELECT 
+        customer_id,                            -- 顧客ID
+        SUM(sales_amount) as total_sales,       -- 顧客別売上合計
+        COUNT(*) as order_count                 -- 顧客別注文回数
+    FROM sales_data                             -- 売上データから
+    GROUP BY customer_id                        -- 顧客IDでグループ化
+),
+customer_categories AS (                        -- 2つ目のCTE：顧客カテゴリ分類
+    SELECT 
+        customer_id,                            -- 顧客ID
+        total_sales,                            -- 売上合計
+        CASE                                    -- 売上金額でカテゴリ分類
+            WHEN total_sales >= 5000 THEN 'VIP'        -- 5000以上はVIP
+            WHEN total_sales >= 1000 THEN 'Premium'    -- 1000以上はPremium
+            ELSE 'Standard'                             -- それ以外はStandard
+        END as customer_category                -- 顧客カテゴリとして出力
+    FROM customer_totals                        -- 1つ目のCTEを使用
+)
+-- 2つのCTEを使って最終結果を取得
+SELECT 
+    cc.customer_category,                       -- 顧客カテゴリ
+    COUNT(*) as customer_count,                 -- カテゴリ別顧客数
+    AVG(cc.total_sales) as avg_sales            -- カテゴリ別平均売上
+FROM customer_categories cc                     -- 2つ目のCTEを使用
+GROUP BY cc.customer_category;                  -- カテゴリごとにグループ化
+```
+
+## データ型変換
+
+### 基本的な変換
+```sql
+-- 異なるデータ型間での変換処理
+SELECT 
+    order_id,                                   -- 注文ID
+    CAST(order_date AS VARCHAR) as order_date_str,      -- 日付を文字列に変換
+    CAST(sales_amount AS INTEGER) as sales_amount_int,  -- 売上を整数に変換
+    TO_NUMBER(quantity_str, '999999') as quantity_num,  -- 文字列を数値に変換
+    TO_DATE(date_str, 'YYYY-MM-DD') as converted_date   -- 文字列を日付に変換
+FROM raw_data;                                  -- 生データテーブルから
+```
+
+## NULL処理
+
+### NULL値の処理
+```sql
+-- NULL値を適切に処理して欠損データに対応
+SELECT 
+    customer_name,                              -- 顧客名
+    COALESCE(phone_number, email, 'No Contact') as contact_info,    -- 電話番号、メール、デフォルト値の順で非NULL値を選択
+    NULLIF(discount_rate, 0) as actual_discount,        -- 割引率が0の場合はNULLに変換
+    CASE                                        -- NULL値を条件分岐で処理
+        WHEN commission IS NULL THEN 0          -- 手数料がNULLなら0
+        ELSE commission                         -- そうでなければ元の値
+    END as commission_clean                     -- クリーンな手数料データ
+FROM customers;                                 -- 顧客テーブルから
+```
+
+## 便利なTableau向けクエリパターン
+
+### 年月日の階層作成
+```sql
+-- Tableauの日付階層に適した形式でデータを出力
+SELECT 
+    order_date,                                 -- 元の注文日
+    EXTRACT(YEAR FROM order_date) as "Year",    -- 年（Tableauの階層用）
+    EXTRACT(YEAR FROM order_date) || '-' || 
+    LPAD(EXTRACT(MONTH FROM order_date)::text, 2, '0') as "Year-Month",  -- 年-月（0埋め）
+    TO_CHAR(order_date, 'YYYY-MM-DD') as "Year-Month-Day",    -- 年-月-日
+    TO_CHAR(order_date, 'Day') as "Day of Week",              -- 曜日
+    sales_amount                                -- 売上金額
+FROM sales_data;                                -- 売上データテーブルから
+```
+
+### パーセント計算
+```sql
+-- 各カテゴリの全体に占める割合を計算
+SELECT 
+    category,                                   -- カテゴリ
+    SUM(sales_amount) as category_sales,        -- カテゴリ別売上合計
+    SUM(sales_amount) * 100.0 /                 -- カテゴリ売上 × 100 ÷
+    SUM(SUM(sales_amount)) OVER () as percent_of_total  -- 全体合計 = 構成比
+FROM sales_data                                 -- 売上データテーブルから
+GROUP BY category;                              -- カテゴリごとにグループ化
+```
+
+### 前年同期比較
+```sql
+-- 前年同月との比較分析（YoY分析）
+WITH yearly_sales AS (                          -- 年月別売上のCTE定義
+    SELECT 
+        EXTRACT(YEAR FROM order_date) as year,      -- 年を抽出
+        EXTRACT(MONTH FROM order_date) as month,    -- 月を抽出
+        SUM(sales_amount) as monthly_sales          -- 月別売上合計
+    FROM sales_data                                 -- 売上データから
+    GROUP BY EXTRACT(YEAR FROM order_date), EXTRACT(MONTH FROM order_date)  -- 年月でグループ化
+)
+SELECT 
+    year,                                       -- 年
+    month,                                      -- 月
+    monthly_sales,                              -- 今年の月別売上
+    LAG(monthly_sales) OVER (                   -- 前年同月の売上を取得
+        PARTITION BY month                      -- 月ごとに分割
+        ORDER BY year                           -- 年順で並び替え
+    ) as prev_year_sales,                       -- 前年同月売上
+    (monthly_sales - LAG(monthly_sales) OVER (  -- (今年売上 - 前年売上) ÷ 前年売上 × 100
+        PARTITION BY month ORDER BY year
+    )) * 100.0 / LAG(monthly_sales) OVER (
+        PARTITION BY month ORDER BY year
+    ) as yoy_growth_rate                        -- 前年同期比成長率（%）
+FROM yearly_sales                               -- CTEを使用
+ORDER BY year, month;                           -- 年月順で並び替え
+```
+
+### トップN分析
+```sql
+-- 売上上位10位の顧客を抽出
+SELECT 
+    customer_name,                              -- 顧客名
+    total_sales,                                -- 顧客別売上合計
+    sales_rank                                  -- 売上順位
+FROM (                                          -- サブクエリで順位計算
+    SELECT 
+        customer_name,                          -- 顧客名
+        SUM(sales_amount) as total_sales,       -- 顧客別売上合計
+        RANK() OVER (                           -- 順位計算
+            ORDER BY SUM(sales_amount) DESC     -- 売上降順で順位付け
+        ) as sales_rank                         -- 売上順位
+    FROM sales_data                             -- 売上データから
+    GROUP BY customer_name                      -- 顧客名でグループ化
+) ranked_customers                              -- サブクエリの別名
+WHERE sales_rank <= 10;                        -- 10位以内のみ抽出
+```
+
+## パフォーマンス向上のコツ
+
+1. **インデックスを活用**: WHERE句やJOIN句で使用する列にインデックス作成
+2. **適切な結合順序**: 小さいテーブルを先に結合してデータ量を減らす
+3. **LIMIT句の活用**: Tableau用のサンプリングでデータ量制限
+```sql
+-- 大きなテーブルからランダムサンプリング（Tableau開発時の高速化）
+SELECT * FROM large_table        -- 大きなテーブルから
+ORDER BY RANDOM()                -- ランダムに並び替え
+LIMIT 10000;                     -- 1万行に制限
+```
+
+4. **集計済みテーブルの活用**: 事前に集計したサマリテーブルを使用
+5. **パーティショニング**: 日付での分割を活用してスキャン範囲を限定
+
+## Tableau接続時の注意点
+
+- **データ型の一貫性**: NULLや異なるデータ型の混在を避ける
+- **列名の命名**: スペースや特殊文字を避ける、またはダブルクォートで囲む
+- **カスタムSQL**: TableauのカスタムSQL機能でこれらのクエリを使用可能
+- **パラメータ化**: Tableauパラメータと組み合わせた動的クエリ作成
+
+---
+
+*このチートシートを参考に、効率的なTableau用SQLクエリを作成してください。*
